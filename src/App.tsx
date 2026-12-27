@@ -66,6 +66,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null);
+  const [focusLedgerDate, setFocusLedgerDate] = useState<string | null>(null);
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
@@ -295,6 +296,8 @@ export default function App() {
                 <JournalTable
                   entries={computedEntries}
                   events={events}
+                  focusDate={focusLedgerDate}
+                  onFocusDateHandled={() => setFocusLedgerDate(null)}
                   onEdit={(entry) => {
                     setEditingEntry(entry);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -305,7 +308,15 @@ export default function App() {
             )}
 
             {tab === 'analytics' && (
-              <AnalyticsView entries={computedEntries} events={events} darkMode={darkMode} />
+              <AnalyticsView
+                entries={computedEntries}
+                events={events}
+                darkMode={darkMode}
+                onSelectDate={(date) => {
+                  setFocusLedgerDate(date);
+                  setTab('ledger');
+                }}
+              />
             )}
 
             {tab === 'portfolio' && (

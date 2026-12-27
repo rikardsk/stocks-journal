@@ -55,7 +55,24 @@ const HorizonRow: React.FC<{ horizons: HorizonReturns }> = ({ horizons }) => {
 };
 
 export const SummaryStrip: React.FC<SummaryStripProps> = ({ entries }) => {
-  const latest = entries[entries.length - 1] ?? null;
+  const latestByField = useMemo(() => {
+    const findLatest = (
+      field: 'portfolioValue' | 'omx30' | 'nasdaq' | 'gold' | 'usdSek'
+    ): ComputedEntry | null => {
+      for (let i = entries.length - 1; i >= 0; i--) {
+        if (entries[i][field] !== null) return entries[i];
+      }
+      return null;
+    };
+    return {
+      portfolio: findLatest('portfolioValue'),
+      omx30: findLatest('omx30'),
+      nasdaq: findLatest('nasdaq'),
+      gold: findLatest('gold'),
+      usdSek: findLatest('usdSek'),
+    };
+  }, [entries]);
+  const latestPortfolio = latestByField.portfolio;
   const [liveIndices, setLiveIndices] = useState<HeaderIndicesResponse['data'] | null>(null);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -93,24 +110,28 @@ export const SummaryStrip: React.FC<SummaryStripProps> = ({ entries }) => {
     [entries]
   );
 
-  const omx30Value = liveIndices?.omx30?.value ?? latest?.omx30 ?? null;
-  const omx30Pct1d = liveIndices?.omx30 ? liveIndices.omx30.change1DPct : latest?.omx30Pct1d ?? null;
+  const omx30Value = liveIndices?.omx30?.value ?? latestByField.omx30?.omx30 ?? null;
+  const omx30Pct1d = liveIndices?.omx30
+    ? liveIndices.omx30.change1DPct
+    : latestByField.omx30?.omx30Pct1d ?? null;
   const omx30Horizons = liveIndices?.omx30?.horizons ?? journalHorizons.omx30;
 
-  const nasdaqValue = liveIndices?.nasdaq?.value ?? latest?.nasdaq ?? null;
+  const nasdaqValue = liveIndices?.nasdaq?.value ?? latestByField.nasdaq?.nasdaq ?? null;
   const nasdaqPct1d = liveIndices?.nasdaq
     ? liveIndices.nasdaq.change1DPct
-    : latest?.nasdaqPct1d ?? null;
+    : latestByField.nasdaq?.nasdaqPct1d ?? null;
   const nasdaqHorizons = liveIndices?.nasdaq?.horizons ?? journalHorizons.nasdaq;
 
-  const goldValue = liveIndices?.gold?.value ?? latest?.gold ?? null;
-  const goldPct1d = liveIndices?.gold ? liveIndices.gold.change1DPct : latest?.goldPct1d ?? null;
+  const goldValue = liveIndices?.gold?.value ?? latestByField.gold?.gold ?? null;
+  const goldPct1d = liveIndices?.gold
+    ? liveIndices.gold.change1DPct
+    : latestByField.gold?.goldPct1d ?? null;
   const goldHorizons = liveIndices?.gold?.horizons ?? journalHorizons.gold;
 
-  const usdSekValue = liveIndices?.usdSek?.value ?? latest?.usdSek ?? null;
+  const usdSekValue = liveIndices?.usdSek?.value ?? latestByField.usdSek?.usdSek ?? null;
   const usdSekPct1d = liveIndices?.usdSek
     ? liveIndices.usdSek.change1DPct
-    : latest?.usdSekPct1d ?? null;
+    : latestByField.usdSek?.usdSekPct1d ?? null;
 
   const alphaYtd =
     journalHorizons.portfolio.YTD !== null && omx30Horizons.YTD !== null
@@ -132,7 +153,7 @@ export const SummaryStrip: React.FC<SummaryStripProps> = ({ entries }) => {
         <div className="px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium uppercase tracking-wider text-[#7C848D] dark:text-[#727C8A]">
-              Portfolio {latest ? `· ${latest.date}` : ''}
+              Portfolio {latestPortfolio ? `· ${latestPortfolio.date}` : ''}
             </span>
             {alphaYtd !== null && (
               <span className="text-[10px] font-medium text-[#7C848D] dark:text-[#727C8A] tabular-nums">
@@ -142,16 +163,16 @@ export const SummaryStrip: React.FC<SummaryStripProps> = ({ entries }) => {
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className="text-lg font-semibold tracking-tight text-[#14171A] dark:text-[#ECEFF4] tabular-nums">
-              {formatKr(latest?.portfolioValue)}
+              {formatKr(latestPortfolio?.portfolioValue)}
             </span>
             <span
               className={`text-xs font-medium tabular-nums ${pctTone(
-                latest?.portfolioPct1d ?? null
+                latestPortfolio?.portfolioPct1d ?? null
               )}`}
             >
-              1D {formatPct(latest?.portfolioPct1d)}{' '}
-              {latest?.gainKr !== null && latest?.gainKr !== undefined
-                ? `(${formatKr(latest.gainKr, true)})`
+              1D {formatPct(latestPortfolio?.portfolioPct1d)}{' '}
+              {latestPortfolio?.gainKr !== null && latestPortfolio?.gainKr !== undefined
+                ? `(${formatKr(latestPortfolio.gainKr, true)})`
                 : ''}
             </span>
           </div>

@@ -1,4 +1,4 @@
-import type { ComputedEntry, JournalEntry, MonthlySummary } from '../types';
+import type { ComputedEntry, JournalEntry, MonthlySummary, YearlySummary } from '../types';
 
 const MONTH_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -91,13 +91,42 @@ export function computeMonthlySummaries(computed: ComputedEntry[]): MonthlySumma
     byMonth.set(row.monthKey, list);
   }
 
+  const firstNonNull = (
+    rows: ComputedEntry[],
+    field: 'portfolioValue' | 'omx30' | 'nasdaq'
+  ): number | null => {
+    for (const r of rows) {
+      if (r[field] !== null) return r[field];
+    }
+    return null;
+  };
+
+  const lastNonNull = (
+    rows: ComputedEntry[],
+    field: 'portfolioValue' | 'omx30' | 'nasdaq'
+  ): number | null => {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i][field] !== null) return rows[i][field];
+    }
+    return null;
+  };
+
   const summaries: MonthlySummary[] = [];
-  let prevMonthEnd: ComputedEntry | null = null;
+  let prevEndPortfolio: number | null = null;
+  let prevEndOmx: number | null = null;
+  let prevEndNasdaq: number | null = null;
 
   for (const [monthKey, rows] of byMonth.entries()) {
     const first = rows[0];
-    const last = rows[rows.length - 1];
-    const refStart = prevMonthEnd ?? first;
+
+    const startPortfolio = prevEndPortfolio ?? firstNonNull(rows, 'portfolioValue');
+    const endPortfolio = lastNonNull(rows, 'portfolioValue');
+
+    const startOmx = prevEndOmx ?? firstNonNull(rows, 'omx30');
+    const endOmx = lastNonNull(rows, 'omx30');
+
+    const startNasdaq = prevEndNasdaq ?? firstNonNull(rows, 'nasdaq');
+    const endNasdaq = lastNonNull(rows, 'nasdaq');
 
     const gainKr = rows.reduce((sum, r) => sum + (r.gainKr ?? 0), 0);
 
@@ -112,8 +141,8 @@ export function computeMonthlySummaries(computed: ComputedEntry[]): MonthlySumma
       portfolioPct = (compounded - 1) * 100;
     }
 
-    const omx30Pct = pctChange(last.omx30, refStart.omx30);
-    const nasdaqPct = pctChange(last.nasdaq, refStart.nasdaq);
+    const omx30Pct = pctChange(endOmx, startOmx);
+    const nasdaqPct = pctChange(endNasdaq, startNasdaq);
     const alphaVsOmx =
       portfolioPct !== null && omx30Pct !== null ? portfolioPct - omx30Pct : null;
 
@@ -124,8 +153,8 @@ export function computeMonthlySummaries(computed: ComputedEntry[]): MonthlySumma
       monthKey,
       monthLabel: first.monthLabel,
       tradingDays: rows.length,
-      startPortfolio: refStart.portfolioValue,
-      endPortfolio: last.portfolioValue,
+      startPortfolio,
+      endPortfolio,
       gainKr,
       portfolioPct,
       omx30Pct,
@@ -134,7 +163,97 @@ export function computeMonthlySummaries(computed: ComputedEntry[]): MonthlySumma
       winRatePct,
     });
 
-    prevMonthEnd = last;
+    if (endPortfolio !== null) prevEndPortfolio = endPortfolio;
+    if (endOmx !== null) prevEndOmx = endOmx;
+    if (endNasdaq !== null) prevEndNasdaq = endNasdaq;
+  }
+
+  return summaries.reverse();
+}
+
+export function computeYearlySummaries(entries: ComputedEntry[]): YearlySummary[] {
+  const byYear = new Map<string, ComputedEntry[]>();
+  for (const e of entries) {
+    const year = e.date.slice(0, 4);
+    const list = byYear.get(year) || [];
+    list.push(e);
+    byYear.set(year, list);
+  }
+
+  const firstNonNull = (
+    rows: ComputedEntry[],
+    field: 'portfolioValue' | 'omx30' | 'nasdaq' | 'gold'
+  ): number | null => {
+    for (const r of rows) {
+      if (r[field] !== null) return r[field];
+    }
+    return null;
+  };
+
+  const lastNonNull = (
+    rows: ComputedEntry[],
+    field: 'portfolioValue' | 'omx30' | 'nasdaq' | 'gold'
+  ): number | null => {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i][field] !== null) return rows[i][field];
+    }
+    return null;
+  };
+
+  const years = Array.from(byYear.keys()).sort();
+  const summaries: YearlySummary[] = [];
+
+  for (const year of years) {
+    const rows = byYear.get(year)!;
+    const priorEntries = entries.filter((e) => e.date < `${year}-01-01`);
+
+    const startPortfolio =
+      lastNonNull(priorEntries, 'portfolioValue') ?? firstNonNull(rows, 'portfolioValue');
+    const endPortfolio = lastNonNull(rows, 'portfolioValue');
+    const gainKr = rows.reduce((sum, r) => sum + (r.gainKr ?? 0), 0);
+
+    const dailyReturns = rows
+      .map((r) => r.portfolioPct1d)
+      .filter((v): v is number => v !== null);
+
+    let portfolioPct: number | null = null;
+    if (dailyReturns.length > 0) {
+      const compounded = dailyReturns.reduce((acc, pct) => acc * (1 + pct / 100), 1);
+      portfolioPct = (compounded - 1) * 100;
+    }
+
+    const startOmx = lastNonNull(priorEntries, 'omx30') ?? firstNonNull(rows, 'omx30');
+    const endOmx = lastNonNull(rows, 'omx30');
+    const omx30Pct = pctChange(endOmx, startOmx);
+
+    const startNasdaq = lastNonNull(priorEntries, 'nasdaq') ?? firstNonNull(rows, 'nasdaq');
+    const endNasdaq = lastNonNull(rows, 'nasdaq');
+    const nasdaqPct = pctChange(endNasdaq, startNasdaq);
+
+    const startGold = lastNonNull(priorEntries, 'gold') ?? firstNonNull(rows, 'gold');
+    const endGold = lastNonNull(rows, 'gold');
+    const goldPct = pctChange(endGold, startGold);
+
+    const alphaVsOmx =
+      portfolioPct !== null && omx30Pct !== null ? portfolioPct - omx30Pct : null;
+
+    const winDays = dailyReturns.filter((r) => r > 0).length;
+    const winRatePct = dailyReturns.length > 0 ? (winDays / dailyReturns.length) * 100 : null;
+    const tradingDays = rows.filter((r) => r.portfolioValue !== null).length;
+
+    summaries.push({
+      year,
+      tradingDays,
+      startPortfolio,
+      endPortfolio,
+      gainKr,
+      portfolioPct,
+      omx30Pct,
+      nasdaqPct,
+      goldPct,
+      alphaVsOmx,
+      winRatePct,
+    });
   }
 
   return summaries.reverse();
@@ -312,6 +431,56 @@ export function filterAndRebaseEntries(
         ? Number(((e.gold / baseGold) * 100).toFixed(2))
         : null,
   }));
+}
+
+export function filterAndRebaseByYear(
+  entries: ComputedEntry[],
+  year: string
+): { entries: ComputedEntry[]; hasPriorAnchor: boolean } {
+  const yearStart = `${year}-01-01`;
+  const yearEntries = entries.filter((e) => e.date.startsWith(`${year}-`));
+  if (yearEntries.length === 0) return { entries: [], hasPriorAnchor: false };
+
+  const priorEntries = entries.filter((e) => e.date < yearStart);
+  const lastPrior = (field: 'indexedPortfolio' | 'omx30' | 'nasdaq' | 'gold'): number | null => {
+    for (let i = priorEntries.length - 1; i >= 0; i--) {
+      const val = priorEntries[i][field];
+      if (val !== null) return val;
+    }
+    return null;
+  };
+
+  const priorPortfolio = lastPrior('indexedPortfolio');
+  const basePortfolio =
+    priorPortfolio ?? yearEntries.find((e) => e.indexedPortfolio !== null)?.indexedPortfolio ?? null;
+  const baseOmx =
+    lastPrior('omx30') ?? yearEntries.find((e) => e.omx30 !== null)?.omx30 ?? null;
+  const baseNasdaq =
+    lastPrior('nasdaq') ?? yearEntries.find((e) => e.nasdaq !== null)?.nasdaq ?? null;
+  const baseGold =
+    lastPrior('gold') ?? yearEntries.find((e) => e.gold !== null)?.gold ?? null;
+
+  const rebased = yearEntries.map((e) => ({
+    ...e,
+    indexedPortfolio:
+      basePortfolio && e.indexedPortfolio !== null
+        ? Number(((e.indexedPortfolio / basePortfolio) * 100).toFixed(2))
+        : null,
+    indexedOmx30:
+      baseOmx && e.omx30 !== null
+        ? Number(((e.omx30 / baseOmx) * 100).toFixed(2))
+        : null,
+    indexedNasdaq:
+      baseNasdaq && e.nasdaq !== null
+        ? Number(((e.nasdaq / baseNasdaq) * 100).toFixed(2))
+        : null,
+    indexedGold:
+      baseGold && e.gold !== null
+        ? Number(((e.gold / baseGold) * 100).toFixed(2))
+        : null,
+  }));
+
+  return { entries: rebased, hasPriorAnchor: priorPortfolio !== null };
 }
 
 export function formatSyncTimestamp(iso: string | null | undefined): string {

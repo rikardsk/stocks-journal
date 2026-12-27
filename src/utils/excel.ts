@@ -138,15 +138,36 @@ export async function parseSpreadsheetFile(file: File): Promise<Partial<JournalE
     const date = dateCol ? parseFlexibleDate(row[dateCol]) : null;
     if (!date) continue;
 
+    // Skip weekend rows (Sat/Sun) that have no market/portfolio data
+    const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
+    const omx30 = omxCol ? parseFlexibleNumber(row[omxCol]) : null;
+    const portfolioValue = portfolioCol ? parseFlexibleNumber(row[portfolioCol]) : null;
+    const cashFlowKr = cashFlowCol ? parseFlexibleNumber(row[cashFlowCol]) ?? 0 : 0;
+    const usdSek = usdSekCol ? parseFlexibleNumber(row[usdSekCol]) : null;
+    const nasdaq = nasdaqCol ? parseFlexibleNumber(row[nasdaqCol]) : null;
+    const gold = goldCol ? parseFlexibleNumber(row[goldCol]) : null;
+    const comments = commentsCol ? String(row[commentsCol] ?? '').trim() : '';
+
+    if (
+      (dayOfWeek === 0 || dayOfWeek === 6) &&
+      omx30 === null &&
+      portfolioValue === null &&
+      usdSek === null &&
+      nasdaq === null &&
+      gold === null
+    ) {
+      continue;
+    }
+
     parsed.push({
       date,
-      omx30: omxCol ? parseFlexibleNumber(row[omxCol]) : null,
-      portfolioValue: portfolioCol ? parseFlexibleNumber(row[portfolioCol]) : null,
-      cashFlowKr: cashFlowCol ? parseFlexibleNumber(row[cashFlowCol]) ?? 0 : 0,
-      usdSek: usdSekCol ? parseFlexibleNumber(row[usdSekCol]) : null,
-      nasdaq: nasdaqCol ? parseFlexibleNumber(row[nasdaqCol]) : null,
-      gold: goldCol ? parseFlexibleNumber(row[goldCol]) : null,
-      comments: commentsCol ? String(row[commentsCol] ?? '').trim() : '',
+      omx30,
+      portfolioValue,
+      cashFlowKr,
+      usdSek,
+      nasdaq,
+      gold,
+      comments,
     });
   }
 

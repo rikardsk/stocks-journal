@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Trash2, Search, ArrowUpDown, ArrowUp, ArrowDown, Calendar } from 'lucide-react';
 import type { ComputedEntry, JournalEntry, MarketEvent } from '../types';
 import { formatKr, formatNum, formatPct } from '../utils/calculations';
@@ -6,6 +6,8 @@ import { formatKr, formatNum, formatPct } from '../utils/calculations';
 interface JournalTableProps {
   entries: ComputedEntry[];
   events: MarketEvent[];
+  focusDate?: string | null;
+  onFocusDateHandled?: () => void;
   onEdit: (entry: JournalEntry) => void;
   onDelete: (id: string) => void;
 }
@@ -54,15 +56,62 @@ function eventBadgeClass(type: MarketEvent['type']) {
 export const JournalTable: React.FC<JournalTableProps> = ({
   entries,
   events,
+  focusDate = null,
+  onFocusDateHandled,
   onEdit,
   onDelete,
 }) => {
-  const [yearFilter, setYearFilter] = useState<string>('ALL');
+  const [yearFilter, setYearFilter] = useState<string>(() => {
+    if (focusDate) {
+      const yr = focusDate.slice(0, 4);
+      if (entries.some((e) => e.date.startsWith(yr))) return yr;
+    }
+    const currentYear = String(new Date().getFullYear());
+    return entries.some((e) => e.date.startsWith(currentYear)) ? currentYear : 'ALL';
+  });
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [onlyEventDays, setOnlyEventDays] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('date');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [highlightedDate, setHighlightedDate] = useState<string | null>(null);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!focusDate) return;
+    const yr = focusDate.slice(0, 4);
+    if (entries.some((e) => e.date.startsWith(yr))) {
+      setYearFilter(yr);
+    } else {
+      setYearFilter('ALL');
+    }
+    setMonthFilter('ALL');
+    setSearch('');
+    setOnlyEventDays(false);
+    setHighlightedDate(focusDate);
+
+    const frame = window.requestAnimationFrame(() => {
+      const rowEl = tableContainerRef.current?.querySelector<HTMLTableRowElement>(
+        `tr[data-date="${focusDate}"]`
+      );
+      if (rowEl) {
+        rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      onFocusDateHandled?.();
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [focusDate, entries, onFocusDateHandled]);
+
+  useEffect(() => {
+    if (!highlightedDate) return;
+    const timer = window.setTimeout(() => {
+      setHighlightedDate(null);
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [highlightedDate]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -72,6 +121,15 @@ export const JournalTable: React.FC<JournalTableProps> = ({
       setSortDir(key === 'comments' ? 'asc' : 'desc');
     }
   };
+
+  const athDate = useMemo(() => {
+    let best: ComputedEntry | null = null;
+    for (const e of entries) {
+      if (e.portfolioValue === null) continue;
+      if (!best || e.portfolioValue > (best.portfolioValue as number)) best = e;
+    }
+    return best?.date ?? null;
+  }, [entries]);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, MarketEvent[]>();
@@ -267,7 +325,7 @@ export const JournalTable: React.FC<JournalTableProps> = ({
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto">
+      <div ref={tableContainerRef} className="overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
             <tr className="bg-[#F7F6F2] dark:bg-[#1D212A] border-b border-[#E4E1D8] dark:border-[#282D38] text-[11px] uppercase tracking-wider">
@@ -325,13 +383,41 @@ export const JournalTable: React.FC<JournalTableProps> = ({
             ) : (
               filtered.map((row) => {
                 const dayEvents = eventsByDate.get(row.date) || [];
+                const isHighlighted = highlightedDate === row.date;
+                const isAth = athDate === row.date;
+                const portfolioCellBg = isHighlighted || isAth
+                  ? ''
+                  : 'bg-[#FAF9F6]/70 dark:bg-[#1B1F28]/70';
                 return (
                   <tr
                     key={row.id}
-                    className="hover:bg-[#FAF9F5] dark:hover:bg-[#1E222B] transition-colors group"
+                    data-date={row.date}
+                    className={`transition-colors group ${
+                      isHighlighted
+                        ? 'bg-[#E6F4EE] dark:bg-[#16312A] ring-1 ring-inset ring-[#0D7A5F]/40 dark:ring-[#34D399]/40'
+                        : isAth
+                        ? 'bg-[#FEF9E7] dark:bg-[#2A2312] hover:bg-[#FDF3D0] dark:hover:bg-[#332A15]'
+                        : 'hover:bg-[#FAF9F5] dark:hover:bg-[#1E222B]'
+                    }`}
                   >
-                    <td className="sticky left-0 z-10 bg-white dark:bg-[#161920] group-hover:bg-[#FAF9F5] dark:group-hover:bg-[#1E222B] px-3 py-2.5 font-medium text-[#14171A] dark:text-[#ECEFF4] whitespace-nowrap border-r border-[#EEECE5] dark:border-[#232833] tabular-nums">
-                      {row.date}
+                    <td
+                      className={`sticky left-0 z-10 px-3 py-2.5 font-medium text-[#14171A] dark:text-[#ECEFF4] whitespace-nowrap border-r border-[#EEECE5] dark:border-[#232833] tabular-nums ${
+                        isHighlighted
+                          ? 'bg-[#E6F4EE] dark:bg-[#16312A]'
+                          : isAth
+                          ? 'bg-[#FEF9E7] dark:bg-[#2A2312] group-hover:bg-[#FDF3D0] dark:group-hover:bg-[#332A15]'
+                          : 'bg-white dark:bg-[#161920] group-hover:bg-[#FAF9F5] dark:group-hover:bg-[#1E222B]'
+                      }`}
+                    >
+                      <span>{row.date}</span>
+                      {isAth && (
+                        <span
+                          className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-[#D97706]/15 dark:bg-[#F59E0B]/20 text-[#A86B0A] dark:text-[#F59E0B]"
+                          title="All-Time High portfolio value"
+                        >
+                          ATH
+                        </span>
+                      )}
                     </td>
                     <td className="px-2.5 py-2.5 text-[#7C848D] dark:text-[#727C8A] whitespace-nowrap">
                       {row.monthLabel}
@@ -346,7 +432,9 @@ export const JournalTable: React.FC<JournalTableProps> = ({
                     >
                       {formatPct(row.omx30Pct1d)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-[#14171A] dark:text-[#ECEFF4] whitespace-nowrap bg-[#FAF9F6]/70 dark:bg-[#1B1F28]/70">
+                    <td
+                      className={`px-3 py-2.5 text-right tabular-nums font-semibold text-[#14171A] dark:text-[#ECEFF4] whitespace-nowrap ${portfolioCellBg}`}
+                    >
                       {formatKr(row.portfolioValue)}
                       {row.cashFlowKr ? (
                         <span
@@ -358,14 +446,14 @@ export const JournalTable: React.FC<JournalTableProps> = ({
                       ) : null}
                     </td>
                     <td
-                      className={`px-2.5 py-2.5 text-right tabular-nums font-semibold whitespace-nowrap bg-[#FAF9F6]/70 dark:bg-[#1B1F28]/70 ${pctClass(
+                      className={`px-2.5 py-2.5 text-right tabular-nums font-semibold whitespace-nowrap ${portfolioCellBg} ${pctClass(
                         row.portfolioPct1d
                       )}`}
                     >
                       {formatPct(row.portfolioPct1d)}
                     </td>
                     <td
-                      className={`px-3 py-2.5 text-right tabular-nums font-medium whitespace-nowrap bg-[#FAF9F6]/70 dark:bg-[#1B1F28]/70 ${pctClass(
+                      className={`px-3 py-2.5 text-right tabular-nums font-medium whitespace-nowrap ${portfolioCellBg} ${pctClass(
                         row.gainKr
                       )}`}
                     >

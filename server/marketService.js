@@ -588,6 +588,44 @@ function findCloseOnOrBefore(bars, cutoffDate) {
   return chosen;
 }
 
+function extractDailyBars(historyChart) {
+  if (!historyChart) return [];
+  const histMeta = historyChart.meta || {};
+  const timestamps = historyChart.timestamp || [];
+  const rawCloses = historyChart.indicators?.quote?.[0]?.close || [];
+  const gmtoffset = typeof histMeta.gmtoffset === 'number' ? histMeta.gmtoffset : 0;
+
+  const byDate = new Map();
+  for (let i = 0; i < timestamps.length; i++) {
+    const close = rawCloses[i];
+    if (typeof close === 'number' && Number.isFinite(close)) {
+      const date = toExchangeDate(timestamps[i], gmtoffset);
+      byDate.set(date, { date, close });
+    }
+  }
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function computeHorizons(bars, price, latestDate) {
+  if (bars.length < 2 || typeof price !== 'number' || !Number.isFinite(price)) {
+    return { '1W': null, '1M': null, YTD: null, '1Y': null };
+  }
+  const currentYear = latestDate.slice(0, 4);
+  const prevYearEnd = `${Number(currentYear) - 1}-12-31`;
+
+  const w1Base = findCloseOnOrBefore(bars, shiftDateISO(latestDate, { days: -7 }));
+  const m1Base = findCloseOnOrBefore(bars, shiftDateISO(latestDate, { months: -1 }));
+  const ytdBase = findCloseOnOrBefore(bars, prevYearEnd) ?? bars[0].close;
+  const y1Base = findCloseOnOrBefore(bars, shiftDateISO(latestDate, { years: -1 }));
+
+  return {
+    '1W': pctChange(price, w1Base),
+    '1M': pctChange(price, m1Base),
+    YTD: pctChange(price, ytdBase),
+    '1Y': pctChange(price, y1Base),
+  };
+}
+
 export async function fetchHeaderIndices(forceRefresh = false) {
   if (
     !forceRefresh &&
@@ -639,43 +677,16 @@ export async function fetchHeaderIndices(forceRefresh = false) {
         };
 
         if (needsHorizons && historyChart) {
+          const bars = extractDailyBars(historyChart);
           const histMeta = historyChart.meta || {};
-          const timestamps = historyChart.timestamp || [];
-          const rawCloses = historyChart.indicators?.quote?.[0]?.close || [];
           const gmtoffset = typeof histMeta.gmtoffset === 'number' ? histMeta.gmtoffset : 0;
-
-          const byDate = new Map();
-          for (let i = 0; i < timestamps.length; i++) {
-            const close = rawCloses[i];
-            if (typeof close === 'number' && Number.isFinite(close)) {
-              const date = toExchangeDate(timestamps[i], gmtoffset);
-              byDate.set(date, { date, close });
-            }
-          }
-          const bars = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-
-          if (bars.length >= 2 && typeof price === 'number' && Number.isFinite(price)) {
-            const latestDate =
-              typeof liveMeta.regularMarketTime === 'number'
-                ? toExchangeDate(liveMeta.regularMarketTime, gmtoffset)
-                : bars[bars.length - 1].date;
-            const currentYear = latestDate.slice(0, 4);
-            const prevYearEnd = `${Number(currentYear) - 1}-12-31`;
-
-            const w1Base = findCloseOnOrBefore(bars, shiftDateISO(latestDate, { days: -7 }));
-            const m1Base = findCloseOnOrBefore(bars, shiftDateISO(latestDate, { months: -1 }));
-            const ytdBase = findCloseOnOrBefore(bars, prevYearEnd) ?? bars[0].close;
-            const y1Base = findCloseOnOrBefore(bars, shiftDateISO(latestDate, { years: -1 }));
-
-            item.horizons = {
-              '1W': pctChange(price, w1Base),
-              '1M': pctChange(price, m1Base),
-              YTD: pctChange(price, ytdBase),
-              '1Y': pctChange(price, y1Base),
-            };
-          } else {
-            item.horizons = { '1W': null, '1M': null, YTD: null, '1Y': null };
-          }
+          const latestDate =
+            typeof liveMeta.regularMarketTime === 'number'
+              ? toExchangeDate(liveMeta.regularMarketTime, gmtoffset)
+              : bars.length > 0
+              ? bars[bars.length - 1].date
+              : new Date().toISOString().slice(0, 10);
+          item.horizons = computeHorizons(bars, price, latestDate);
         }
 
         data[key] = item;

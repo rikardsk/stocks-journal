@@ -136,6 +136,20 @@ export interface MonthlySummary {
   winRatePct: number | null;
 }
 
+export interface YearlySummary {
+  year: string;
+  tradingDays: number;
+  startPortfolio: number | null;
+  endPortfolio: number | null;
+  gainKr: number;
+  portfolioPct: number | null;
+  omx30Pct: number | null;
+  nasdaqPct: number | null;
+  goldPct: number | null;
+  alphaVsOmx: number | null;
+  winRatePct: number | null;
+}
+
 export interface MarketQuoteItem {
   value: number | null;
   previousClose?: number | null;
